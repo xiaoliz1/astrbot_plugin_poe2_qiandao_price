@@ -1,0 +1,88 @@
+{
+  "receiver_enabled": {
+    "type": "bool",
+    "description": "启用局域网 HTTP 接收服务（供 Windows 虚拟机 Chrome 扩展推送千岛价格）",
+    "default": true,
+    "obvious_hint": true,
+    "hint": "开启后插件会在指定端口监听 POST /api/qiandao/push，接收你已登录浏览器扩展上报的国服/国际服神圣石价格。"
+  },
+  "receiver_host": {
+    "type": "string",
+    "description": "接收服务监听地址（默认 0.0.0.0 允许局域网虚拟机访问）",
+    "default": "0.0.0.0",
+    "hint": "如果虚拟机和 AstrBot 在同一局域网，保持 0.0.0.0 即可；如仅本机可改为 127.0.0.1。"
+  },
+  "receiver_port": {
+    "type": "int",
+    "description": "接收服务监听端口（默认 8788）",
+    "default": 8788,
+    "obvious_hint": true,
+    "hint": "请确保宿主机/Docker 放行该 TCP 端口，并在 Chrome 扩展里填写 http://<AstrBot局域网IP>:8788。"
+  },
+  "push_token": {
+    "type": "string",
+    "description": "扩展推送鉴权密钥（建议自定义，留空则自动放行局域网推送）",
+    "default": "poe2-qiandao-2026",
+    "obvious_hint": true,
+    "hint": "Chrome 扩展弹窗中填写相同的密钥即可安全推送，防止无关请求写入假价格。"
+  },
+  "broadcast_enabled": {
+    "type": "bool",
+    "description": "开启 QQ 定时播报国服/国际服神圣石 D 价",
+    "default": true,
+    "obvious_hint": true
+  },
+  "broadcast_interval_minutes": {
+    "type": "int",
+    "description": "定时播报间隔（分钟，默认 60 分钟）",
+    "default": 60,
+    "hint": "每隔多少分钟向已订阅的 QQ 群/私聊发送一次国服 + 国际服最新神圣石报价（最低 5 分钟）。"
+  },
+  "alert_enabled": {
+    "type": "bool",
+    "description": "开启价格阈值与大幅波动即时 QQ 预警",
+    "default": true,
+    "obvious_hint": true
+  },
+  "alert_cooldown_minutes": {
+    "type": "int",
+    "description": "同类型预警冷却时间（分钟，默认 15 分钟防刷屏）",
+    "default": 15
+  },
+  "alert_change_percent": {
+    "type": "float",
+    "description": "短时涨跌幅预警百分比（默认 5.0%，设 0 关闭）",
+    "default": 5.0,
+    "hint": "相比上次基线价变动达到 ±5% 时立即推送 QQ 波动预警。"
+  },
+  "intl_low_alert": {
+    "type": "float",
+    "description": "国际服神圣石低价预警线（元/个，0 为不启用）",
+    "default": 0.0,
+    "hint": "国际服神圣石跌破该人民币价格时立刻推送 QQ 提醒。"
+  },
+  "intl_high_alert": {
+    "type": "float",
+    "description": "国际服神圣石高价预警线（元/个，0 为不启用）",
+    "default": 0.0,
+    "hint": "国际服神圣石涨破该人民币价格时立刻推送 QQ 提醒。"
+  },
+  "cn_low_alert": {
+    "type": "float",
+    "description": "国服神圣石低价预警线（元/个，0 为不启用）",
+    "default": 0.0,
+    "hint": "国服神圣石跌破该人民币价格时立刻推送 QQ 提醒。"
+  },
+  "cn_high_alert": {
+    "type": "float",
+    "description": "国服神圣石高价预警线（元/个，0 为不启用）",
+    "default": 0.0,
+    "hint": "国服神圣石涨破该人民币价格时立刻推送 QQ 提醒。"
+  },
+  "auth_alert_enabled": {
+    "type": "bool",
+    "description": "千岛掉登录 / 需手动扫码时推送 QQ 提醒",
+    "default": true,
+    "hint": "当虚拟机里的 Chrome 检测到千岛跳回登录页时，立即通知你去虚拟机重新扫码。"
+  }
+}

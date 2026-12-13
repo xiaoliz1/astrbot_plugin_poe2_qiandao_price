@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PoE2 千岛神圣石 D 价监控</title>
+<script src="/api/plugin/page/bridge-sdk.js"></script>
+<style>
+  :root {
+    --bg: #0b0d13; --card: #141824; --card2: #191f2f; --input: #0e111a;
+    --border: #262e42; --gold: #c89b3c; --gold-b: #ffd166; --text: #f0e8d8;
+    --muted: #8f9bb3; --green: #3ddc97; --red: #ff6b6b; --blue: #7aa2ff; --cyan: #5ce1e6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: radial-gradient(circle at 15% 0%, #1a1728 0%, var(--bg) 45%);
+    color: var(--text); min-height: 100vh; line-height: 1.5;
+  }
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    background: rgba(14,17,26,0.94); backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border); padding: 12px 22px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .mark {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: linear-gradient(135deg, #c89b3c, #7a5818);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; color: #0b0d13; font-size: 14px;
+  }
+  .brand h1 { font-size: 17px; }
+  .brand .sub { font-size: 12px; color: var(--muted); }
+  .container { max-width: 1480px; margin: 0 auto; padding: 18px 22px 48px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: #1d2334; border: 1px solid var(--border); color: var(--text); white-space: nowrap;
+  }
+  .pill.green { background: rgba(61,220,151,0.12); border-color: rgba(61,220,151,0.4); color: var(--green); }
+  .pill.red { background: rgba(255,107,107,0.12); border-color: rgba(255,107,107,0.4); color: var(--red); }
+  .pill.gold { background: rgba(200,155,60,0.14); border-color: rgba(200,155,60,0.45); color: var(--gold-b); }
+  .pill.cyan { background: rgba(92,225,230,0.12); border-color: rgba(92,225,230,0.4); color: var(--cyan); }
+  .btn {
+    background: #1f2638; border: 1px solid var(--border); color: var(--text);
+    padding: 7px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
+  }
+  .btn:hover { background: #29324a; border-color: #3d4b6e; }
+  .btn.primary { background: linear-gradient(135deg, #c89b3c, #9e7422); border-color: #d9b056; color: #0c0e14; }
+  .btn.danger { background: rgba(255,107,107,0.14); border-color: rgba(255,107,107,0.45); color: #ff8e8e; }
+  .btn.sm { padding: 4px 10px; font-size: 12px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 18px; }
+  @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 18px 20px; margin-bottom: 16px;
+  }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .panel h2 { font-size: 16px; color: var(--gold-b); }
+  .price-boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .pbox {
+    background: var(--card2); border: 1px solid var(--border);
+    border-radius: 11px; padding: 12px 14px;
+  }
+  .pbox.buy { border-left: 3px solid var(--green); }
+  .pbox.sell { border-left: 3px solid var(--gold-b); }
+  .pbox .lbl { font-size: 12px; color: var(--muted); }
+  .pbox .val { font-size: 23px; font-weight: 800; margin: 3px 0; }
+  .pbox.buy .val { color: var(--green); }
+  .pbox.sell .val { color: var(--gold-b); }
+  .pbox .sub { font-size: 11.5px; color: var(--muted); }
+  .meta-line { font-size: 12.5px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .offers { border-top: 1px solid #202739; padding-top: 10px; }
+  .offer-row { display: flex; justify-content: space-between; font-size: 12.5px; padding: 4px 0; border-bottom: 1px dashed #1e2434; }
+  .offer-row:last-child { border-bottom: none; }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .input {
+    width: 100%; background: var(--input); border: 1px solid var(--border);
+    color: var(--text); border-radius: 8px; padding: 8px 11px; font-size: 13px; outline: none;
+  }
+  .input:focus { border-color: var(--gold); }
+  .switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; user-select: none; }
+  .code-box {
+    background: var(--input); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; font-family: monospace; font-size: 12.5px; color: var(--cyan);
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; z-index: 200;
+    background: #1f273c; border: 1px solid var(--gold); color: var(--text);
+    padding: 10px 16px; border-radius: 10px; font-size: 13px;
+    opacity: 0; transform: translateY(10px); transition: all 0.2s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .chart-wrap { width: 100%; overflow-x: auto; }
+  .chart-legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="brand">
+    <div class="mark">D价</div>
+    <div>
+      <h1>PoE2 千岛神圣石 D 价监控</h1>
+      <div class="sub">国服 &amp; 国际服神圣石人民币买入/卖出价 · QQ 定时播报与涨跌预警</div>
+    </div>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <span class="pill" id="badgeReceiver">接收服务：检查中…</span>
+    <span class="pill gold" id="badgeSubs">QQ 订阅：0 个</span>
+    <button class="btn sm primary" onclick="broadcastNow()">📢 立即播报到 QQ</button>
+    <button class="btn sm" onclick="loadState()">刷新</button>
+  </div>
+</div>
+
+<div class="container">
+  <div class="grid-2">
+    <div class="panel" id="card-international">
+      <div class="panel-head">
+        <h2>🌍 国际服 · 神圣石</h2>
+        <span class="pill" id="st-international">等待上报</span>
+      </div>
+      <div class="price-boxes">
+        <div class="pbox buy">
+          <div class="lbl">🛒 最低卖家价（买入）</div>
+          <div class="val" id="buy-international">--</div>
+          <div class="sub" id="buy-sub-international">1元≈-个</div>
+        </div>
+        <div class="pbox sell">
+          <div class="lbl">💰 最高收购价（卖出）</div>
+          <div class="val" id="sell-international">--</div>
+          <div class="sub" id="sell-sub-international">1元≈-个</div>
+        </div>
+      </div>
+      <div class="meta-line" id="meta-international">等待虚拟机 Chrome 扩展上报数据…</div>
+      <div class="offers" id="offers-international"></div>
+    </div>
+
+    <div class="panel" id="card-cn">
+      <div class="panel-head">
+        <h2>🇨🇳 国服 · 神圣石</h2>
+        <span class="pill" id="st-cn">等待上报</span>
+      </div>
+      <div class="price-boxes">
+        <div class="pbox buy">
+          <div class="lbl">🛒 最低卖家价（买入）</div>
+          <div class="val" id="buy-cn">--</div>
+          <div class="sub" id="buy-sub-cn">1元≈-个</div>
+        </div>
+        <div class="pbox sell">
+          <div class="lbl">💰 最高收购价（卖出）</div>
+          <div class="val" id="sell-cn">--</div>
+          <div class="sub" id="sell-sub-cn">1元≈-个</div>
+        </div>
+      </div>
+      <div class="meta-line" id="meta-cn">等待虚拟机 Chrome 扩展上报数据…</div>
+      <div class="offers" id="offers-cn"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <h2>📈 近期神圣石 D 价走势（元/个）</h2>
+      <div class="chart-legend">
+        <span style="color:#ffd166">━━ 国际服</span>
+        <span style="color:#5ce1e6">━━ 国服</span>
+      </div>
+    </div>
+    <div class="chart-wrap" id="priceChart"></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <h2>⚙️ 定时播报与涨跌预警规则</h2>
+      <button class="btn primary sm" onclick="saveRules()">💾 保存规则</button>
+    </div>
+    <div style="display:flex;gap:20px;flex-wrap:wrap;margin-bottom:14px">
+      <label class="switch"><input type="checkbox" id="rBroadcast"> 开启 QQ 定时播报</label>
+      <label class="switch"><input type="checkbox" id="rAlert"> 开启涨跌 / 阈值预警</label>
+      <label class="switch"><input type="checkbox" id="rAuthAlert"> 掉登录需扫码时 QQ 提醒</label>
+    </div>
+    <div class="form-grid">
+      <div class="field"><label>定时播报间隔（分钟）</label><input class="input" type="number" min="5" id="rInterval"></div>
+      <div class="field"><label>同预警冷却时间（分钟）</label><input class="input" type="number" min="1" id="rCooldown"></div>
+      <div class="field"><label>短时波动预警（±%，0关闭）</label><input class="input" type="number" step="0.5" min="0" id="rChangePct"></div>
+      <div class="field"><label>国际服低价预警（≤元，0关闭）</label><input class="input" type="number" step="0.1" min="0" id="rIntlLow"></div>
+      <div class="field"><label>国际服高价预警（≥元，0关闭）</label><input class="input" type="number" step="0.1" min="0" id="rIntlHigh"></div>
+      <div class="field"><label>国服低价预警（≤元，0关闭）</label><input class="input" type="number" step="0.1" min="0" id="rCnLow"></div>
+      <div class="field"><label>国服高价预警（≥元，0关闭）</label><input class="input" type="number" step="0.1" min="0" id="rCnHigh"></div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="panel" style="margin-bottom:0">
+      <div class="panel-head"><h2>🔌 Windows 虚拟机 Chrome 扩展接入配置</h2></div>
+      <p style="font-size:12.5px;color:var(--muted);margin-bottom:10px">
+        在虚拟机 Chrome 装好配套扩展后，点击扩展图标填入以下两项即可自动上报：
+      </p>
+      <div style="margin-bottom:10px">
+        <div style="font-size:12px;color:var(--muted);margin-bottom:4px">推送地址（Receiver URL）</div>
+        <div class="code-box"><span id="pushUrlShow">-</span><button class="btn sm" onclick="copyText('pushUrlShow')">复制</button></div>
+      </div>
+      <div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:4px">推送密钥（X-Push-Token）</div>
+        <div class="code-box"><span id="pushTokenShow">-</span><button class="btn sm" onclick="copyText('pushTokenShow')">复制</button></div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-bottom:0">
+      <div class="panel-head"><h2>💬 已订阅 QQ 会话（在群/私聊发 /d价订阅）</h2></div>
+      <div id="subsList" style="font-size:13px;color:var(--muted)">暂无订阅会话</div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+function getBridge() {
+  const b = window.AstrBotPluginView || window.AstrBotPluginPage || null;
+  return (b && typeof b.apiGet === 'function') ? b : null;
+}
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._t);
+  window._t = setTimeout(() => el.classList.remove('show'), 2600);
+}
+function fmtTime(iso) {
+  if (!iso) return '未更新';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso).slice(0, 19);
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+async function apiGet(ep) {
+  const b = getBridge();
+  if (b) return await b.apiGet(ep);
+  const r = await fetch('/api/' + ep).then(x => x.json());
+  return r.data !== undefined ? r.data : r;
+}
+async function apiPost(ep, payload) {
+  const b = getBridge();
+  if (b) return await b.apiPost(ep, payload || {});
+  const r = await fetch('/api/' + ep, {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload || {})
+  }).then(x => x.json());
+  return r.data !== undefined ? r.data : r;
+}
+
+function renderRegionCard(reg, snap) {
+  const st = document.getElementById('st-' + reg);
+  if (snap.auth_required) {
+    st.className = 'pill red'; st.textContent = '⚠ 需重新扫码登录';
+  } else if (snap.updated_at) {
+    st.className = 'pill green'; st.textContent = `🟢 ${snap.zone_text || '在线同步中'}`;
+  } else {
+    st.className = 'pill'; st.textContent = '等待虚拟机上报';
+  }
+  const buy = snap.buy_min_rmb;
+  const sell = snap.sell_max_rmb;
+  document.getElementById('buy-' + reg).textContent = buy ? `${Number(buy).toFixed(4)} 元` : '--';
+  document.getElementById('buy-sub-' + reg).textContent = buy ? `1元 ≈ ${(1/buy).toFixed(4)} 个 · ${fmtTime(snap.buy_updated_at)}` : '暂无买入价';
+  document.getElementById('sell-' + reg).textContent = sell ? `${Number(sell).toFixed(4)} 元` : '--';
+  document.getElementById('sell-sub-' + reg).textContent = sell ? `1元 ≈ ${(1/sell).toFixed(4)} 个 · ${fmtTime(snap.sell_updated_at)}` : '暂无卖出价（切到卖出页上报）';
+
+  const meta = [];
+  if (snap.ref_price_rmb) meta.push(`参考价 ${Number(snap.ref_price_rmb).toFixed(4)} 元`);
+  if (snap.avg_1d_rmb) meta.push(`1天均价 ${Number(snap.avg_1d_rmb).toFixed(4)} 元`);
+  if (snap.change_pct_text) meta.push(`涨跌 ${snap.change_pct_text}`);
+  if (snap.volume_text) meta.push(`成交 ${snap.volume_text}`);
+  meta.push(`最后更新 ${fmtTime(snap.updated_at)}`);
+  document.getElementById('meta-' + reg).innerHTML = meta.map(x => `<span>${esc(x)}</span>`).join('');
+
+  const offersEl = document.getElementById('offers-' + reg);
+  const sellers = Array.isArray(snap.top_sellers) ? snap.top_sellers : [];
+  if (!sellers.length) {
+    offersEl.innerHTML = '<div style="font-size:12px;color:var(--muted)">暂无前排卖家明细</div>';
+  } else {
+    offersEl.innerHTML = '<div style="font-size:12px;color:var(--muted);margin-bottom:4px">前排最低卖家报价：</div>' +
+      sellers.slice(0, 5).map((s, i) => `
+        <div class="offer-row">
+          <span>#${i+1} ${esc(s.nickname || '卖家')} <span style="color:var(--muted)">${esc(s.delivery_text || '')}</span></span>
+          <span style="color:var(--green);font-weight:700">${s.rmb_price ? Number(s.rmb_price).toFixed(4) + ' 元' : '-'} <span style="color:var(--muted);font-weight:400">${esc(s.stock_text || '')}</span></span>
+        </div>`).join('');
+  }
+}
+
+function renderChart(intlHist, cnHist) {
+  const box = document.getElementById('priceChart');
+  const iPts = (intlHist || []).map(p => ({ts: p.ts, v: p.buy || p.sell || p.ref})).filter(x => x.v > 0);
+  const cPts = (cnHist || []).map(p => ({ts: p.ts, v: p.buy || p.sell || p.ref})).filter(x => x.v > 0);
+  const all = iPts.concat(cPts);
+  if (all.length < 2) {
+    box.innerHTML = '<div style="text-align:center;padding:34px;color:var(--muted);font-size:13px">累计 2 次以上价格上报后自动绘制国服/国际服走势折线图。</div>';
+    return;
+  }
+  const W = 900, H = 220, padL = 54, padR = 20, padT = 18, padB = 28;
+  const vals = all.map(x => x.v);
+  let minV = Math.min(...vals) * 0.96;
+  let maxV = Math.max(...vals) * 1.04;
+  if (maxV - minV < 0.05) { minV -= 0.05; maxV += 0.05; }
+  const times = all.map(x => new Date(x.ts).getTime()).filter(n => !isNaN(n));
+  const minT = Math.min(...times), maxT = Math.max(...times);
+  const spanT = Math.max(60000, maxT - minT);
+
+  const px = ts => padL + ((new Date(ts).getTime() - minT) / spanT) * (W - padL - padR);
+  const py = v => padT + (1 - (v - minV) / (maxV - minV)) * (H - padT - padB);
+  const toPath = pts => pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${px(p.ts).toFixed(1)},${py(p.v).toFixed(1)}`).join(' ');
+
+  let grid = '';
+  for (let i = 0; i <= 4; i++) {
+    const v = minV + (maxV - minV) * (i / 4);
+    const y = py(v).toFixed(1);
+    grid += `<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="#222a3d" stroke-dasharray="3,3"/>`;
+    grid += `<text x="${padL-6}" y="${Number(y)+4}" fill="#8f9bb3" font-size="11" text-anchor="end">${v.toFixed(2)}</text>`;
+  }
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-height:240px;display:block">
+    ${grid}
+    ${iPts.length > 1 ? `<path d="${toPath(iPts)}" fill="none" stroke="#ffd166" stroke-width="2.5"/>` : ''}
+    ${cPts.length > 1 ? `<path d="${toPath(cPts)}" fill="none" stroke="#5ce1e6" stroke-width="2.5"/>` : ''}
+  </svg>`;
+}
+
+async function loadState() {
+  try {
+    const d = await apiGet('state');
+    const rec = d.receiver || {};
+    const br = document.getElementById('badgeReceiver');
+    if (rec.running) {
+      br.className = 'pill green'; br.textContent = `接收服务：运行中 (:${rec.port})`;
+    } else {
+      br.className = 'pill red'; br.textContent = `接收服务：未启动${rec.error ? ' (' + rec.error + ')' : ''}`;
+    }
+    const subs = Array.isArray(d.subscriptions) ? d.subscriptions : [];
+    document.getElementById('badgeSubs').textContent = `QQ 订阅：${subs.length} 个`;
+
+    const intl = (d.snapshots && d.snapshots.international) || {};
+    const cn = (d.snapshots && d.snapshots.cn) || {};
+    renderRegionCard('international', intl);
+    renderRegionCard('cn', cn);
+    renderChart(intl.history, cn.history);
+
+    const r = d.rules || {};
+    document.getElementById('rBroadcast').checked = !!r.broadcast_enabled;
+    document.getElementById('rAlert').checked = !!r.alert_enabled;
+    document.getElementById('rAuthAlert').checked = !!r.auth_alert_enabled;
+    document.getElementById('rInterval').value = r.broadcast_interval_minutes || 60;
+    document.getElementById('rCooldown').value = r.alert_cooldown_minutes || 15;
+    document.getElementById('rChangePct').value = r.alert_change_percent ?? 5;
+    document.getElementById('rIntlLow').value = r.intl_low_alert ?? 0;
+    document.getElementById('rIntlHigh').value = r.intl_high_alert ?? 0;
+    document.getElementById('rCnLow').value = r.cn_low_alert ?? 0;
+    document.getElementById('rCnHigh').value = r.cn_high_alert ?? 0;
+
+    const host = (window.location && window.location.hostname) || '192.168.5.113';
+    document.getElementById('pushUrlShow').textContent = `http://${host}:${rec.port || 8788}/api/qiandao/push`;
+    document.getElementById('pushTokenShow').textContent = rec.token || '(未设置密钥)';
+
+    const subsEl = document.getElementById('subsList');
+    subsEl.innerHTML = subs.length
+      ? subs.map(s => `<div class="offer-row"><span>💬 <strong>${esc(s.label)}</strong> <span style="font-family:monospace;font-size:11px;color:var(--muted)">${esc(s.umo)}</span></span><button class="btn sm danger" data-u="${esc(s.umo)}" onclick="delSub(this.dataset.u)">退订</button></div>`).join('')
+      : '<div style="padding:12px 0;color:var(--muted)">暂无订阅会话，请在目标 QQ 群发送 <code>/d价订阅</code>。</div>';
+  } catch (e) {
+    showToast('加载失败：' + e.message);
+  }
+}
+
+async function saveRules() {
+  try {
+    await apiPost('rules', {
+      broadcast_enabled: document.getElementById('rBroadcast').checked,
+      alert_enabled: document.getElementById('rAlert').checked,
+      auth_alert_enabled: document.getElementById('rAuthAlert').checked,
+      broadcast_interval_minutes: Number(document.getElementById('rInterval').value || 60),
+      alert_cooldown_minutes: Number(document.getElementById('rCooldown').value || 15),
+      alert_change_percent: Number(document.getElementById('rChangePct').value || 0),
+      intl_low_alert: Number(document.getElementById('rIntlLow').value || 0),
+      intl_high_alert: Number(document.getElementById('rIntlHigh').value || 0),
+      cn_low_alert: Number(document.getElementById('rCnLow').value || 0),
+      cn_high_alert: Number(document.getElementById('rCnHigh').value || 0),
+    });
+    showToast('已保存定时播报与预警规则');
+    await loadState();
+  } catch (e) { showToast('保存失败：' + e.message); }
+}
+
+async function broadcastNow() {
+  try {
+    const res = await apiPost('broadcast', {});
+    showToast(`已向 ${res.sent || 0} 个 QQ 会话播报最新神圣石 D 价`);
+  } catch (e) { showToast('播报失败：' + e.message); }
+}
+
+async function delSub(umo) {
+  try {
+    await apiPost('subs/delete', {umo});
+    showToast('已移除订阅');
+    await loadState();
+  } catch (e) { showToast('移除失败：' + e.message); }
+}
+
+async function copyText(id) {
+  const txt = document.getElementById(id).textContent;
+  try {
+    await navigator.clipboard.writeText(txt);
+    showToast('已复制到剪贴板');
+  } catch (_) { showToast('请手动选中复制'); }
+}
+
+async function boot() {
+  if (!getBridge() && window.parent !== window) {
+    for (let i = 0; i < 20 && !getBridge(); i++) await new Promise(r => setTimeout(r, 50));
+  }
+  const b = getBridge();
+  if (b && typeof b.ready === 'function') { try { await b.ready(); } catch (_) {} }
+  await loadState();
+  setInterval(loadState, 15000);
+}
+if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', boot);
+else boot();
+</script>
+</body>
+</html>
