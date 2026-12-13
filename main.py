@@ -435,6 +435,12 @@ class Poe2QiandaoPricePlugin(Star):
             "随时发送 /d价 查看实时价格，发送 /d价预警 国际服 3.0 4.5 设置预警线。"
         )
 
+    @filter.command("千岛订阅")
+    async def cmd_subscribe_alias(self, event: AstrMessageEvent):
+        """同 /d价订阅，订阅千岛神圣石通知。"""
+        async for res in self.cmd_subscribe(event):
+            yield res
+
     @filter.command("d价退订")
     async def cmd_unsubscribe(self, event: AstrMessageEvent):
         """取消本 QQ 群/私聊的千岛神圣石通知。"""
@@ -446,6 +452,12 @@ class Poe2QiandaoPricePlugin(Star):
         yield event.plain_result(
             "已取消本会话的千岛神圣石 D 价通知。" if existed else "本会话尚未订阅千岛神圣石通知。"
         )
+
+    @filter.command("千岛退订")
+    async def cmd_unsubscribe_alias(self, event: AstrMessageEvent):
+        """同 /d价退订，取消千岛神圣石通知。"""
+        async for res in self.cmd_unsubscribe(event):
+            yield res
 
     @filter.command("d价预警")
     async def cmd_set_alert(
