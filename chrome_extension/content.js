@@ -5,8 +5,8 @@
   const AVG_RE = /(\d+(?:\.\d+)?)\s*元\s*\/\s*个/;
   const CHG_RE = /([+-]?\d+(?:\.\d+)?%)/;
   const VOL_RE = /成交\s*([0-9.]+[万wW]?)/;
-  const STOCK_RE = /库存\s*\d+\s*个(?:\s*起售\s*\d+\s*个)?/;
-  const DELIV_RE = /平均\s*\d+\s*[分秒小时]+发货/;
+  const STOCK_RE = /(?:库存|数量|求购|需求)\s*\d+\s*个(?:\s*(?:起售|起收|限购)\s*\d+\s*个)?/;
+  const DELIV_RE = /平均\s*\d+\s*[分秒小时天]+(?:发货|收货|成交)/;
 
   let _running = false;
   let _authPaused = false;
@@ -27,27 +27,43 @@
 
   function detectRegionAndZone() {
     const text = (document.body && document.body.innerText) || "";
-    // Match top-left breadcrumb like "国际 > 赛季 > 普通" or "国服 > 赛季 > 普通"
-    const mZone = text.match(/(国服|国际)\s*[>\/]\s*(赛季|永久|标准|专家)[^\n]{0,20}/);
+    // Match top-left zone selector like "国际服/赛季/普通", "国服/赛季/普通", "国际 > 赛季 > 普通"
+    const mZone = text.match(/(国服|国际服?)\s*[>\/]\s*(赛季|永久|标准|专家)[^\n]{0,24}/);
     const zoneText = mZone ? mZone[0].replace(/\s+/g, " ").trim() : "";
-    if (zoneText.includes("国服") || text.includes("国服赛季/")) {
-      return { region: "cn", zone_text: zoneText || "国服 > 赛季 > 普通" };
+    if (zoneText.includes("国服") || text.includes("国服/赛季") || text.includes("国服赛季/")) {
+      return { region: "cn", zone_text: zoneText || "国服/赛季/普通" };
     }
-    if (zoneText.includes("国际") || text.includes("国际赛季/")) {
-      return { region: "international", zone_text: zoneText || "国际 > 赛季 > 普通" };
+    if (zoneText.includes("国际") || text.includes("国际服/赛季") || text.includes("国际赛季/")) {
+      return { region: "international", zone_text: zoneText || "国际服/赛季/普通" };
     }
     return { region: "international", zone_text: zoneText };
   }
 
   function detectActiveSide() {
     const text = (document.body && document.body.innerText) || "";
-    if (text.includes("匹配买家") || text.includes("立即卖出")) return "sell";
+    const hasSellSignal =
+      text.includes("匹配买家") ||
+      text.includes("匹配求购") ||
+      text.includes("求购列表") ||
+      text.includes("卖出方式") ||
+      text.includes("出售方式") ||
+      text.includes("快速卖出") ||
+      text.includes("立即卖出") ||
+      text.includes("立即出售") ||
+      text.includes("确认卖出") ||
+      text.includes("确认出售") ||
+      text.includes("发布出售");
+    if (hasSellSignal) return "sell";
+    const hasBuySignal =
+      text.includes("匹配卖家") ||
+      text.includes("买入方式") ||
+      text.includes("立即购买");
+    if (hasBuySignal) return "buy";
     return "buy";
   }
 
   function parseLeftRefPrice() {
     const bodyText = (document.body && document.body.innerText) || "";
-    // Locate the的神圣石 block in left currency list
     const idx = bodyText.indexOf("神圣石");
     if (idx === -1) return { ref_price_rmb: null, change_pct_text: "" };
     const snippet = bodyText.slice(idx, idx + 120);
@@ -72,18 +88,36 @@
     };
   }
 
+  function parseCenterPriceInput() {
+    // Center trade box has "价格  [ 1 个 ] ⇄ [ 4.0800 元 ]"
+    const inputs = document.querySelectorAll("input");
+    for (const inp of inputs) {
+      const rect = inp.getBoundingClientRect();
+      if (rect.width < 30 || rect.height < 14 || rect.top < 120 || rect.top > 700) continue;
+      const raw = String(inp.value || inp.getAttribute("placeholder") || "").trim();
+      if (!/^\d+(?:\.\d{1,6})?$/.test(raw)) continue;
+      const val = parseFloat(raw);
+      if (!val || val === 1 || val < 0.05 || val > 500) continue;
+      const boxText = (inp.parentElement && inp.parentElement.parentElement && inp.parentElement.parentElement.innerText) || "";
+      if (boxText.includes("元") && (boxText.includes("个") || boxText.includes("价格") || boxText.includes("单价"))) {
+        return val;
+      }
+    }
+    return null;
+  }
+
   function parseOfferRows() {
     const offers = [];
     const seen = new Set();
-    // Walk visible candidate row elements containing "1个=" and "元"
     const nodes = document.querySelectorAll("div, li, tr");
     for (const el of nodes) {
-      if (el.children.length > 10) continue;
+      if (el.children.length > 12) continue;
       const txt = (el.innerText || "").trim();
-      if (!txt || txt.length < 10 || txt.length > 260) continue;
+      if (!txt || txt.length < 10 || txt.length > 280) continue;
       if (!txt.includes("1个") || !txt.includes("元")) continue;
-      // Must look like a seller/buyer offer card (contains 库存 or 起售 or 发货 or 方式)
-      if (!/(库存|起售|发货|交易|收购)/.test(txt)) continue;
+      // Exclude left-side currency list entries (those contain % change or multiple currencies)
+      if (CHG_RE.test(txt)) continue;
+      if (!/(库存|起售|起收|发货|收货|交易|收购|求购|回收|信用|限购|数量|需求|面对面|邮寄|寄售)/.test(txt)) continue;
       const pm = txt.match(PRICE_RE);
       if (!pm) continue;
       const price = parseFloat(pm[1]);
@@ -107,27 +141,52 @@
     return offers;
   }
 
-  function findTabButton(label) {
-    const candidates = document.querySelectorAll("div, span, button, a");
-    for (const el of candidates) {
-      if (el.children.length > 1) continue;
+  function findBuySellTabPair() {
+    const buyNodes = [];
+    const sellNodes = [];
+    const all = document.querySelectorAll("div, span, button, a, li");
+    for (const el of all) {
+      if (el.children.length > 2) continue;
       const t = (el.innerText || "").trim();
-      if (t === label) {
-        const rect = el.getBoundingClientRect();
-        if (rect.width > 30 && rect.width < 260 && rect.height > 18 && rect.height < 64 && rect.top > 40 && rect.top < 260) {
-          return el;
+      if (t !== "买入" && t !== "卖出") continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 16 || r.width > 460 || r.height < 14 || r.height > 90) continue;
+      if (r.top < 40 || r.top > 520) continue;
+      if (t === "买入") buyNodes.push({ el, r });
+      else sellNodes.push({ el, r });
+    }
+    // Find the side-by-side pair on the same horizontal row (the main Buy / Sell tabs)
+    let best = null;
+    for (const b of buyNodes) {
+      for (const s of sellNodes) {
+        if (Math.abs(b.r.top - s.r.top) <= 28 && s.r.left > b.r.left && s.r.left - b.r.left < 520) {
+          const area = b.r.width * b.r.height + s.r.width * s.r.height;
+          if (!best || area > best.area) {
+            best = { buy: b.el, sell: s.el, area };
+          }
         }
       }
     }
-    return null;
+    return best;
   }
 
-  function collectCurrentSnapshot() {
+  function clickElementSafely(el) {
+    if (!el) return;
+    const opts = { bubbles: true, cancelable: true, view: window };
+    el.dispatchEvent(new MouseEvent("pointerdown", opts));
+    el.dispatchEvent(new MouseEvent("mousedown", opts));
+    el.dispatchEvent(new MouseEvent("mouseup", opts));
+    el.dispatchEvent(new MouseEvent("click", opts));
+    if (typeof el.click === "function") el.click();
+  }
+
+  function collectCurrentSnapshot(forcedSide) {
     const { region, zone_text } = detectRegionAndZone();
-    const side = detectActiveSide();
+    const side = forcedSide || detectActiveSide();
     const { ref_price_rmb, change_pct_text } = parseLeftRefPrice();
     const { avg_1d_rmb, volume_text } = parseCenterSummary();
     const offers = parseOfferRows();
+    const centerPrice = parseCenterPriceInput();
 
     const payload = {
       region,
@@ -143,11 +202,15 @@
       payload.top_buyers = offers;
       if (offers.length) {
         payload.sell_max_rmb = Math.max(...offers.map((o) => o.rmb_price));
+      } else if (centerPrice) {
+        payload.sell_max_rmb = centerPrice;
       }
     } else {
       payload.top_sellers = offers;
       if (offers.length) {
         payload.buy_min_rmb = Math.min(...offers.map((o) => o.rmb_price));
+      } else if (centerPrice) {
+        payload.buy_min_rmb = centerPrice;
       }
     }
     return { side, payload };
@@ -190,13 +253,22 @@
         chrome.runtime.sendMessage({ type: "QIANDAO_SNAPSHOT", payload: first.payload });
       }
 
-      // If logged in and user enabled autoToggleSellTab, gently check the opposite tab (卖出/买入)
+      // Gently switch to the opposite tab (卖出 / 买入) to capture both buy and sell prices
       if (autoToggleSellTab) {
-        const targetLabel = first.side === "buy" ? "卖出" : "买入";
-        const tabBtn = findTabButton(targetLabel);
-        if (tabBtn) {
-          tabBtn.click();
-          await sleep(2600);
+        const pair = findBuySellTabPair();
+        const targetSide = first.side === "buy" ? "sell" : "buy";
+        const targetBtn = pair ? (targetSide === "sell" ? pair.sell : pair.buy) : null;
+        if (targetBtn) {
+          clickElementSafely(targetBtn);
+          // Poll up to 4.5s for the opposite tab to load
+          for (let i = 0; i < 9; i++) {
+            await sleep(500);
+            if (isLoginOrChallengePage()) break;
+            if (detectActiveSide() === targetSide && (parseOfferRows().length > 0 || parseCenterPriceInput())) {
+              await sleep(400);
+              break;
+            }
+          }
           if (isLoginOrChallengePage()) {
             _authPaused = true;
             chrome.runtime.sendMessage({
@@ -210,14 +282,22 @@
             });
             return;
           }
-          const second = collectCurrentSnapshot();
-          if (second.payload.buy_min_rmb || second.payload.sell_max_rmb) {
-            chrome.runtime.sendMessage({ type: "QIANDAO_SNAPSHOT", payload: second.payload });
+          const detectedNow = detectActiveSide();
+          const bodyAfter = (document.body && document.body.innerText) || "";
+          const switchedOk =
+            detectedNow === targetSide ||
+            (targetSide === "sell" && !bodyAfter.includes("匹配卖家") && !bodyAfter.includes("立即购买")) ||
+            (targetSide === "buy" && !bodyAfter.includes("匹配买家") && !bodyAfter.includes("立即卖出"));
+          if (switchedOk) {
+            const second = collectCurrentSnapshot(targetSide);
+            if (second.payload.buy_min_rmb || second.payload.sell_max_rmb) {
+              chrome.runtime.sendMessage({ type: "QIANDAO_SNAPSHOT", payload: second.payload });
+            }
           }
           // Return to 买入 tab so the page stays on a clean view
-          const backBtn = findTabButton("买入");
-          if (backBtn && second.side !== "buy") {
-            backBtn.click();
+          const pairAfter = findBuySellTabPair();
+          if (pairAfter && pairAfter.buy && targetSide === "sell") {
+            clickElementSafely(pairAfter.buy);
           }
         }
       }
