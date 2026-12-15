@@ -1,7 +1,7 @@
 /* Content script: auto-refreshes & reads Divine Orb prices on user's open qiandao.com/currency/* tab. */
 
 (function () {
-  const PRICE_RE = /1个\s*[=＝]\s*(\d+(?:\.\d+)?)\s*元/;
+  const PRICE_RE = /1\s*个\s*[=＝]\s*(\d+(?:\.\d+)?)\s*元/;
   const AVG_RE = /(\d+(?:\.\d+)?)\s*元\s*\/\s*个/;
   const CHG_RE = /([+-]?\d+(?:\.\d+)?%)/;
   const VOL_RE = /成交\s*([0-9.]+[万wW]?)/;
@@ -142,12 +142,18 @@
     const inputs = document.querySelectorAll("input");
     for (const inp of inputs) {
       const rect = inp.getBoundingClientRect();
-      if (rect.width < 30 || rect.height < 14 || rect.top < 120 || rect.top > 700) continue;
+      if (rect.width < 30 || rect.height < 14 || rect.top < 120 || rect.top > 750 || rect.left < 240) continue;
       const raw = String(inp.value || inp.getAttribute("placeholder") || "").trim();
       if (!/^\d+(?:\.\d{1,6})?$/.test(raw)) continue;
       const val = parseFloat(raw);
       if (!val || val === 1 || val < 0.05 || val > 500) continue;
-      const boxText = (inp.parentElement && inp.parentElement.parentElement && inp.parentElement.parentElement.innerText) || "";
+      let p = inp.parentElement;
+      let boxText = "";
+      for (let depth = 0; depth < 4 && p; depth++) {
+        boxText = p.innerText || "";
+        if (boxText.includes("元")) break;
+        p = p.parentElement;
+      }
       if (boxText.includes("元") && (boxText.includes("个") || boxText.includes("价格") || boxText.includes("单价"))) {
         return val;
       }
@@ -160,19 +166,22 @@
     const seen = new Set();
     const nodes = document.querySelectorAll("div, li, tr");
     for (const el of nodes) {
-      if (el.children.length > 12) continue;
+      if (el.children.length > 14) continue;
+      const rect = el.getBoundingClientRect();
+      // Right-hand offer list sits to the right of the left currency sidebar
+      if (rect.width < 120 || rect.height < 24 || rect.left < 260) continue;
       const txt = (el.innerText || "").trim();
-      if (!txt || txt.length < 10 || txt.length > 280) continue;
-      if (!txt.includes("1个") || !txt.includes("元")) continue;
-      if (CHG_RE.test(txt)) continue;
-      if (!/(库存|起售|起收|发货|收货|交易|收购|求购|回收|信用|限购|数量|需求|面对面|邮寄|寄售)/.test(txt)) continue;
+      if (!txt || txt.length < 8 || txt.length > 320) continue;
+      if (!/1\s*个/.test(txt) || !txt.includes("元")) continue;
+      if (!/(库存|起售|起收|发货|收货|交易|收购|求购|回收|信用|限购|数量|需求|面对面|邮寄|寄售|1\s*元\s*[=＝])/.test(txt)) continue;
       const pm = txt.match(PRICE_RE);
       if (!pm) continue;
       const price = parseFloat(pm[1]);
       if (!price || price <= 0) continue;
 
       const lines = txt.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-      const nickname = lines[0] && !lines[0].includes("1个") ? lines[0].slice(0, 32) : "商家";
+      const firstLine = lines.find((l) => !/1\s*个/.test(l) && !/1\s*元/.test(l) && !/^[\uE000-\uF8FF]+$/.test(l));
+      const nickname = firstLine ? firstLine.slice(0, 32) : "商家";
       const stockM = txt.match(STOCK_RE);
       const delivM = txt.match(DELIV_RE);
       const sig = `${nickname}|${price}`;
