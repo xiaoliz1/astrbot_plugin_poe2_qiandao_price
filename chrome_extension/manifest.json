@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "PoE2 千岛神圣石 D 价推送助手",
-  "version": "1.0.0",
-  "description": "从你已登录的千岛流放2通货网页读取国服/国际服神圣石买入与卖出价，定时上报至本地 AstrBot 推送 QQ。",
+  "version": "1.0.3",
+  "description": "从你已登录的千岛流放2通货网页自动刷新并读取国服/国际服神圣石买入与卖出价，定时上报至本地 AstrBot 推送 QQ。",
   "permissions": ["storage", "alarms", "tabs"],
   "host_permissions": [
     "https://qiandao.com/*",
+    "https://www.qiandao.com/*",
     "http://*/*",
     "https://*/*"
   ],
@@ -18,7 +19,10 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://qiandao.com/currency/*"],
+      "matches": [
+        "https://qiandao.com/currency/*",
+        "https://www.qiandao.com/currency/*"
+      ],
       "js": ["content.js"],
       "run_at": "document_idle"
     }

@@ -185,8 +185,9 @@ class Poe2QiandaoPricePlugin(Star):
                         int(self._effective_rule("broadcast_interval_minutes", 60) or 60),
                     ),
                 )
-                now = time.monotonic()
-                if now - self._last_broadcast_at < interval_mins * 60.0:
+                now_ts = time.time()
+                last_ts = float(self._rules.get("_last_broadcast_ts") or 0.0)
+                if now_ts - last_ts < interval_mins * 60.0:
                     continue
                 async with self._lock:
                     if not self._subscriptions:
@@ -195,7 +196,30 @@ class Poe2QiandaoPricePlugin(Star):
                     cn = copy.deepcopy(self._snapshots["cn"])
                 if not intl.updated_at and not cn.updated_at:
                     continue
-                self._last_broadcast_at = now
+
+                # Avoid spamming stale identical prices if Chrome extension stopped pushing
+                newest_age_secs = self._newest_snapshot_age_seconds(intl, cn)
+                stale_limit_secs = max(interval_mins * 120.0, 5400.0)
+                if newest_age_secs is not None and newest_age_secs > stale_limit_secs:
+                    last_stale_ts = float(self._rules.get("_last_stale_alert_ts") or 0.0)
+                    if now_ts - last_stale_ts >= 6 * 3600.0:
+                        async with self._lock:
+                            self._rules["_last_stale_alert_ts"] = now_ts
+                            self._rules["_last_broadcast_ts"] = now_ts
+                            await self._save_locked()
+                        hours = round(newest_age_secs / 3600.0, 1)
+                        await self._broadcast_text(
+                            f"⚠️【千岛 D 价采集暂停提醒】\n"
+                            f"已超过 {hours} 小时未收到 Chrome 扩展的新报价，已暂停重复播报旧价格。\n"
+                            "请检查网页版 Chrome 是否在线、千岛页面是否已打开或需重新扫码登录。"
+                        )
+                    continue
+
+                async with self._lock:
+                    self._rules["_last_broadcast_ts"] = now_ts
+                    self._rules["_last_stale_alert_ts"] = 0.0
+                    await self._save_locked()
+                self._last_broadcast_at = time.monotonic()
                 msg = format_combined_report(
                     intl, cn, title="⏰ PoE2 千岛神圣石定时播报"
                 )
@@ -204,6 +228,25 @@ class Poe2QiandaoPricePlugin(Star):
                 raise
             except Exception as exc:
                 LOGGER.warning("千岛定时播报循环异常：%s", str(exc)[:200])
+
+    @staticmethod
+    def _newest_snapshot_age_seconds(
+        intl: RegionPriceSnapshot, cn: RegionPriceSnapshot
+    ) -> float | None:
+        ages: list[float] = []
+        now_dt = datetime.now().astimezone()
+        for snap in (intl, cn):
+            raw = str(snap.updated_at or "").strip()
+            if not raw:
+                continue
+            try:
+                dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=now_dt.tzinfo)
+                ages.append(max(0.0, (now_dt - dt).total_seconds()))
+            except ValueError:
+                pass
+        return min(ages) if ages else None
 
     async def ingest_extension_push(self, body: dict[str, Any]) -> dict[str, Any]:
         """Process one price push from the user's Chrome extension and fire alerts if triggered."""

@@ -1,4 +1,4 @@
-/* Content script: reads rendered Divine Orb prices on user's open qiandao.com/currency/* tab. */
+/* Content script: auto-refreshes & reads Divine Orb prices on user's open qiandao.com/currency/* tab. */
 
 (function () {
   const PRICE_RE = /1个\s*[=＝]\s*(\d+(?:\.\d+)?)\s*元/;
@@ -10,9 +10,60 @@
 
   let _running = false;
   let _authPaused = false;
+  let _nextRunAt = 0;
+  let _pageTimer = null;
+  let _badgeTimer = null;
+  let _lastSummary = "初始化中…";
 
   function sleep(ms) {
     return new Promise((r) => setTimeout(r, ms));
+  }
+
+  function ensureStatusBadge() {
+    let el = document.getElementById("qiandao-watcher-badge");
+    if (!el && document.body) {
+      el = document.createElement("div");
+      el.id = "qiandao-watcher-badge";
+      el.style.cssText = [
+        "position:fixed",
+        "right:14px",
+        "bottom:14px",
+        "z-index:99999",
+        "background:rgba(15,20,32,0.88)",
+        "color:#f5d878",
+        "border:1px solid rgba(200,155,60,0.6)",
+        "border-radius:999px",
+        "padding:6px 12px",
+        "font-size:12px",
+        "font-family:system-ui,-apple-system,sans-serif",
+        "box-shadow:0 4px 14px rgba(0,0,0,0.35)",
+        "cursor:pointer",
+        "user-select:none"
+      ].join(";");
+      el.title = "点击立即刷新并上报一次千岛神圣石价格";
+      el.addEventListener("click", () => {
+        chrome.storage.local.get(["autoToggleSellTab"], (cfg) => {
+          const autoToggle = cfg.autoToggleSellTab !== undefined ? !!cfg.autoToggleSellTab : true;
+          runScrapeCycle(autoToggle, true);
+        });
+      });
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+
+  function updateBadgeText(text) {
+    if (text) _lastSummary = text;
+    const el = ensureStatusBadge();
+    if (!el) return;
+    let countdown = "";
+    if (_nextRunAt > Date.now()) {
+      const rem = Math.max(0, Math.round((_nextRunAt - Date.now()) / 1000));
+      const m = Math.floor(rem / 60);
+      const s = String(rem % 60).padStart(2, "0");
+      countdown = ` · 下次 ${m}:${s}`;
+    }
+    el.textContent = `💎 ${_lastSummary}${countdown}`;
   }
 
   function isLoginOrChallengePage() {
@@ -27,7 +78,6 @@
 
   function detectRegionAndZone() {
     const text = (document.body && document.body.innerText) || "";
-    // Match top-left zone selector like "国际服/赛季/普通", "国服/赛季/普通", "国际 > 赛季 > 普通"
     const mZone = text.match(/(国服|国际服?)\s*[>\/]\s*(赛季|永久|标准|专家)[^\n]{0,24}/);
     const zoneText = mZone ? mZone[0].replace(/\s+/g, " ").trim() : "";
     if (zoneText.includes("国服") || text.includes("国服/赛季") || text.includes("国服赛季/")) {
@@ -54,11 +104,6 @@
       text.includes("确认出售") ||
       text.includes("发布出售");
     if (hasSellSignal) return "sell";
-    const hasBuySignal =
-      text.includes("匹配卖家") ||
-      text.includes("买入方式") ||
-      text.includes("立即购买");
-    if (hasBuySignal) return "buy";
     return "buy";
   }
 
@@ -89,7 +134,6 @@
   }
 
   function parseCenterPriceInput() {
-    // Center trade box has "价格  [ 1 个 ] ⇄ [ 4.0800 元 ]"
     const inputs = document.querySelectorAll("input");
     for (const inp of inputs) {
       const rect = inp.getBoundingClientRect();
@@ -115,7 +159,6 @@
       const txt = (el.innerText || "").trim();
       if (!txt || txt.length < 10 || txt.length > 280) continue;
       if (!txt.includes("1个") || !txt.includes("元")) continue;
-      // Exclude left-side currency list entries (those contain % change or multiple currencies)
       if (CHG_RE.test(txt)) continue;
       if (!/(库存|起售|起收|发货|收货|交易|收购|求购|回收|信用|限购|数量|需求|面对面|邮寄|寄售)/.test(txt)) continue;
       const pm = txt.match(PRICE_RE);
@@ -141,6 +184,31 @@
     return offers;
   }
 
+  function clickElementSafely(el) {
+    if (!el) return;
+    const opts = { bubbles: true, cancelable: true, view: window };
+    el.dispatchEvent(new MouseEvent("pointerdown", opts));
+    el.dispatchEvent(new MouseEvent("mousedown", opts));
+    el.dispatchEvent(new MouseEvent("mouseup", opts));
+    el.dispatchEvent(new MouseEvent("click", opts));
+    if (typeof el.click === "function") el.click();
+  }
+
+  function findRefreshListButton() {
+    const all = document.querySelectorAll("div, span, button, a");
+    for (const el of all) {
+      if (el.children.length > 2) continue;
+      const t = (el.innerText || "").trim();
+      if (t === "刷新列表" || t === "刷新") {
+        const r = el.getBoundingClientRect();
+        if (r.width >= 24 && r.width <= 160 && r.height >= 14 && r.height <= 48 && r.top > 80 && r.top < 420) {
+          return el;
+        }
+      }
+    }
+    return null;
+  }
+
   function findBuySellTabPair() {
     const buyNodes = [];
     const sellNodes = [];
@@ -155,7 +223,6 @@
       if (t === "买入") buyNodes.push({ el, r });
       else sellNodes.push({ el, r });
     }
-    // Find the side-by-side pair on the same horizontal row (the main Buy / Sell tabs)
     let best = null;
     for (const b of buyNodes) {
       for (const s of sellNodes) {
@@ -168,16 +235,6 @@
       }
     }
     return best;
-  }
-
-  function clickElementSafely(el) {
-    if (!el) return;
-    const opts = { bubbles: true, cancelable: true, view: window };
-    el.dispatchEvent(new MouseEvent("pointerdown", opts));
-    el.dispatchEvent(new MouseEvent("mousedown", opts));
-    el.dispatchEvent(new MouseEvent("mouseup", opts));
-    el.dispatchEvent(new MouseEvent("click", opts));
-    if (typeof el.click === "function") el.click();
   }
 
   function collectCurrentSnapshot(forcedSide) {
@@ -216,10 +273,16 @@
     return { side, payload };
   }
 
-  async function runScrapeCycle(autoToggleSellTab) {
+  function fmtNowHHMM() {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  async function runScrapeCycle(autoToggleSellTab, clickRefreshBtn) {
     if (_running) return;
     _running = true;
     try {
+      updateBadgeText("正在刷新采集…");
       if (isLoginOrChallengePage()) {
         if (!_authPaused) {
           _authPaused = true;
@@ -229,11 +292,20 @@
             payload: { region, zone_text, auth_required: true, source_url: window.location.href }
           });
         }
+        updateBadgeText("⚠ 需要扫码登录");
         return;
       }
       _authPaused = false;
 
-      // Wait briefly for SPA offer list to finish rendering after reload
+      // Click Qiandao's built-in "刷新列表" so live prices update WITHOUT resetting CN/INTL zone!
+      if (clickRefreshBtn) {
+        const refBtn = findRefreshListButton();
+        if (refBtn) {
+          clickElementSafely(refBtn);
+          await sleep(1800);
+        }
+      }
+
       for (let i = 0; i < 12; i++) {
         if (parseOfferRows().length > 0 || isLoginOrChallengePage()) break;
         await sleep(500);
@@ -245,22 +317,23 @@
           type: "QIANDAO_SNAPSHOT",
           payload: { region, zone_text, auth_required: true, source_url: window.location.href }
         });
+        updateBadgeText("⚠ 需要扫码登录");
         return;
       }
 
       const first = collectCurrentSnapshot();
-      if (first.payload.buy_min_rmb || first.payload.sell_max_rmb || first.payload.ref_price_rmb) {
+      let buyVal = first.payload.buy_min_rmb || null;
+      let sellVal = first.payload.sell_max_rmb || null;
+      if (buyVal || sellVal || first.payload.ref_price_rmb) {
         chrome.runtime.sendMessage({ type: "QIANDAO_SNAPSHOT", payload: first.payload });
       }
 
-      // Gently switch to the opposite tab (卖出 / 买入) to capture both buy and sell prices
       if (autoToggleSellTab) {
         const pair = findBuySellTabPair();
         const targetSide = first.side === "buy" ? "sell" : "buy";
         const targetBtn = pair ? (targetSide === "sell" ? pair.sell : pair.buy) : null;
         if (targetBtn) {
           clickElementSafely(targetBtn);
-          // Poll up to 4.5s for the opposite tab to load
           for (let i = 0; i < 9; i++) {
             await sleep(500);
             if (isLoginOrChallengePage()) break;
@@ -280,6 +353,7 @@
                 source_url: window.location.href
               }
             });
+            updateBadgeText("⚠ 卖出页需扫码登录");
             return;
           }
           const detectedNow = detectActiveSide();
@@ -290,35 +364,72 @@
             (targetSide === "buy" && !bodyAfter.includes("匹配买家") && !bodyAfter.includes("立即卖出"));
           if (switchedOk) {
             const second = collectCurrentSnapshot(targetSide);
+            if (second.payload.buy_min_rmb) buyVal = second.payload.buy_min_rmb;
+            if (second.payload.sell_max_rmb) sellVal = second.payload.sell_max_rmb;
             if (second.payload.buy_min_rmb || second.payload.sell_max_rmb) {
               chrome.runtime.sendMessage({ type: "QIANDAO_SNAPSHOT", payload: second.payload });
             }
           }
-          // Return to 买入 tab so the page stays on a clean view
           const pairAfter = findBuySellTabPair();
           if (pairAfter && pairAfter.buy && targetSide === "sell") {
             clickElementSafely(pairAfter.buy);
           }
         }
       }
+      const regLbl = first.payload.region === "cn" ? "国服" : "国际服";
+      updateBadgeText(`${regLbl} ${fmtNowHHMM()} 买:${buyVal || "-"} / 卖:${sellVal || "-"}`);
     } finally {
       _running = false;
     }
   }
 
+  function startPageSelfTimer() {
+    if (_pageTimer) clearInterval(_pageTimer);
+    if (_badgeTimer) clearInterval(_badgeTimer);
+    chrome.storage.local.get(["enabled", "intervalMinutes", "autoToggleSellTab"], (cfg) => {
+      const enabled = cfg.enabled !== undefined ? !!cfg.enabled : true;
+      const mins = Math.max(2, Math.min(60, Number(cfg.intervalMinutes) || 5));
+      const autoToggle = cfg.autoToggleSellTab !== undefined ? !!cfg.autoToggleSellTab : true;
+      if (!enabled) {
+        _nextRunAt = 0;
+        updateBadgeText("已暂停上报");
+        return;
+      }
+      const periodMs = mins * 60 * 1000;
+      _nextRunAt = Date.now() + periodMs;
+      _pageTimer = setInterval(() => {
+        _nextRunAt = Date.now() + periodMs;
+        runScrapeCycle(autoToggle, true);
+      }, periodMs);
+      _badgeTimer = setInterval(() => updateBadgeText(), 1000);
+    });
+  }
+
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg && msg.type === "SCRAPE_NOW") {
-      runScrapeCycle(!!msg.autoToggleSellTab).then(() => sendResponse({ ok: true }));
+      runScrapeCycle(!!msg.autoToggleSellTab, msg.clickRefresh !== false).then(() => {
+        chrome.storage.local.get(["intervalMinutes"], (cfg) => {
+          const mins = Math.max(2, Math.min(60, Number(cfg.intervalMinutes) || 5));
+          _nextRunAt = Date.now() + mins * 60 * 1000;
+        });
+        sendResponse({ ok: true });
+      });
       return true;
     }
   });
 
-  // Auto-run once on page load when enabled
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && (changes.enabled || changes.intervalMinutes || changes.autoToggleSellTab)) {
+      startPageSelfTimer();
+    }
+  });
+
   chrome.storage.local.get(["enabled", "autoToggleSellTab"], (cfg) => {
     const enabled = cfg.enabled !== undefined ? !!cfg.enabled : true;
     const autoToggle = cfg.autoToggleSellTab !== undefined ? !!cfg.autoToggleSellTab : true;
+    startPageSelfTimer();
     if (enabled) {
-      setTimeout(() => runScrapeCycle(autoToggle), 3200);
+      setTimeout(() => runScrapeCycle(autoToggle, false), 3200);
     }
   });
 })();

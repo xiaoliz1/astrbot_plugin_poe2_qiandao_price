@@ -2,7 +2,7 @@ name: astrbot_plugin_poe2_qiandao_price
 display_name: PoE2 千岛神圣石D价通知
 short_desc: 监控千岛流放之路2国服与国际服神圣石买入/卖出D价，支持QQ定时播报、涨跌阈值预警、/d价查询与走势面板。
 desc: 配合本地或 Windows 虚拟机 Chrome 扩展，合规读取已登录千岛网页的流放之路2国服/国际服神圣石最低卖家价（买入价）、最高收购价（卖出价）与1天成交均价，支持 AstrBot 侧边栏走势面板、QQ 定时播报、跌破/涨破价格预警、大幅波动提醒与掉线扫码提醒。
-version: v1.0.2
+version: v1.0.3
 author: xiaoliz1
 repo: https://github.com/xiaoliz1/astrbot_plugin_poe2_qiandao_price
 astrbot_version: ">=4.24.2,<5"

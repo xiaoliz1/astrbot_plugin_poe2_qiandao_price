@@ -1,4 +1,4 @@
-/* Background service worker: relays DOM snapshots to LAN AstrBot & triggers gentle periodic sync. */
+/* Background service worker: relays DOM snapshots to AstrBot & guarantees periodic sync. */
 
 const DEFAULT_CFG = {
   enabled: true,
@@ -14,13 +14,21 @@ async function getConfig() {
   return { ...DEFAULT_CFG, ...stored };
 }
 
-async function scheduleAlarm() {
+async function scheduleAlarm(forceReset = false) {
   const cfg = await getConfig();
-  await chrome.alarms.clear("qiandao_sync");
-  if (cfg.enabled) {
-    const period = Math.max(2, Math.min(60, Number(cfg.intervalMinutes) || 5));
-    chrome.alarms.create("qiandao_sync", { periodInMinutes: period });
+  if (!cfg.enabled) {
+    await chrome.alarms.clear("qiandao_sync");
+    return;
   }
+  const period = Math.max(2, Math.min(60, Number(cfg.intervalMinutes) || 5));
+  if (!forceReset) {
+    const existing = await chrome.alarms.get("qiandao_sync");
+    if (existing && Math.abs((existing.periodInMinutes || 0) - period) < 0.01) {
+      return;
+    }
+  }
+  await chrome.alarms.clear("qiandao_sync");
+  chrome.alarms.create("qiandao_sync", { delayInMinutes: period, periodInMinutes: period });
 }
 
 async function relayToAstrBot(payload) {
@@ -63,22 +71,42 @@ async function relayToAstrBot(payload) {
   }
 }
 
-async function triggerAllQiandaoTabs(allowReload) {
+async function findQiandaoTabs() {
+  const allTabs = await chrome.tabs.query({});
+  return allTabs.filter((t) => {
+    const u = String(t.url || "");
+    return (u.startsWith("https://qiandao.com/currency") || u.startsWith("https://www.qiandao.com/currency")) && !u.includes("/login");
+  });
+}
+
+async function triggerAllQiandaoTabs(allowHardReloadFallback) {
   const cfg = await getConfig();
   if (!cfg.enabled) return;
-  const tabs = await chrome.tabs.query({ url: "https://qiandao.com/currency/*" });
+  const tabs = await findQiandaoTabs();
   for (const tab of tabs) {
     if (!tab.id) continue;
-    if (allowReload && cfg.autoReloadTab && tab.url && !tab.url.includes("/login")) {
-      chrome.tabs.reload(tab.id);
-    } else {
-      chrome.tabs.sendMessage(tab.id, { type: "SCRAPE_NOW", autoToggleSellTab: !!cfg.autoToggleSellTab }).catch(() => {});
+    try {
+      // Gently ask content script to click Qiandao's built-in "刷新列表" & scrape (preserves CN/INTL zone!)
+      await chrome.tabs.sendMessage(tab.id, {
+        type: "SCRAPE_NOW",
+        clickRefresh: true,
+        autoToggleSellTab: !!cfg.autoToggleSellTab
+      });
+    } catch (_) {
+      // Tab discarded or content script disconnected -> revive with reload
+      if (allowHardReloadFallback && cfg.autoReloadTab) {
+        try {
+          await chrome.tabs.reload(tab.id);
+        } catch (_e2) {}
+      }
     }
   }
 }
 
-chrome.runtime.onInstalled.addListener(() => { scheduleAlarm(); });
-chrome.runtime.onStartup.addListener(() => { scheduleAlarm(); });
+chrome.runtime.onInstalled.addListener(() => { scheduleAlarm(true); });
+chrome.runtime.onStartup.addListener(() => { scheduleAlarm(true); });
+// Ensure alarm always exists whenever MV3 service worker wakes up
+scheduleAlarm(false);
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "qiandao_sync") {
@@ -93,11 +121,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg.type === "CONFIG_UPDATED") {
-    scheduleAlarm().then(() => sendResponse({ ok: true }));
+    scheduleAlarm(true).then(() => sendResponse({ ok: true }));
     return true;
   }
   if (msg.type === "MANUAL_SYNC_ALL") {
-    triggerAllQiandaoTabs(false).then(() => sendResponse({ ok: true }));
+    triggerAllQiandaoTabs(true).then(() => sendResponse({ ok: true }));
     return true;
   }
 });
