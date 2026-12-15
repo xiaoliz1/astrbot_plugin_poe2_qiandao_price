@@ -91,7 +91,11 @@
 
   function detectActiveSide() {
     const text = (document.body && document.body.innerText) || "";
-    const hasSellSignal =
+    // Check explicit Buy-tab markers FIRST so stray header/footer text can never misclassify Buy as Sell.
+    if (text.includes("匹配卖家") || text.includes("立即购买") || text.includes("买入方式")) {
+      return "buy";
+    }
+    if (
       text.includes("匹配买家") ||
       text.includes("匹配求购") ||
       text.includes("求购列表") ||
@@ -101,9 +105,10 @@
       text.includes("立即卖出") ||
       text.includes("立即出售") ||
       text.includes("确认卖出") ||
-      text.includes("确认出售") ||
-      text.includes("发布出售");
-    if (hasSellSignal) return "sell";
+      text.includes("确认出售")
+    ) {
+      return "sell";
+    }
     return "buy";
   }
 
